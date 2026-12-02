@@ -4,12 +4,14 @@ error mapping, config rules, health routes."""
 from __future__ import annotations
 
 import time
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
 import jwt as pyjwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
+from pydantic import SecretStr
 
 from market_intelligence.config import Settings
 from market_intelligence.infrastructure.auth import JWTTokenVerifier
@@ -98,6 +100,132 @@ async def test_auth_rejections() -> None:
     assert await verifier.verify_token(_token(private, scope="news:read")) is None
     other = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     assert await verifier.verify_token(_token(other)) is None
+
+
+def test_static_bearer_http() -> None:
+    from starlette.testclient import TestClient
+
+    from market_intelligence.server import build_app
+
+    token = SecretStr("4d63d588260f474be07002dfcf0939724363720811cb46b4d7cb71055f331b18")
+    settings = Settings(
+        app_env="production",
+        mcp_transport="http",
+        mcp_allowed_hosts=["mcp.example.com"],
+        mcp_auth_enabled=True,
+        mcp_auth_mode="token",
+        mcp_auth_token=token,
+        mcp_resource_url="https://mcp.example.com/mcp",
+        oauth_issuer_url="",
+        oauth_jwks_url="",
+        twelvedata_api_key=SecretStr("local-test"),
+    )
+    body = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-03-26",
+            "capabilities": {},
+            "clientInfo": {"name": "test", "version": "1"},
+        },
+    }
+
+    with TestClient(build_app(settings), base_url="https://mcp.example.com") as client:
+        for headers in ({}, {"Authorization": "Bearer invalid"}):
+            rejected = client.post("/mcp", json=body, headers=headers)
+            assert rejected.status_code == 401
+            assert "resource_metadata" not in rejected.headers["WWW-Authenticate"]
+
+        authorization = {"Authorization": f"Bearer {token.get_secret_value()}"}
+        authenticated = client.post("/mcp", json=body, headers=authorization)
+        assert authenticated.status_code == 200
+        assert authenticated.json()["result"]["serverInfo"]["name"] == "market-intelligence-mcp"
+        listing = client.post(
+            "/mcp",
+            headers=authorization,
+            json={"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
+        )
+        assert listing.status_code == 200 and listing.json()["result"]["tools"]
+        assert client.get("/health/ready").status_code == 200
+        assert client.get("/.well-known/oauth-protected-resource/mcp").status_code == 404
+
+    with pytest.raises(ValueError, match="MCP_AUTH_TOKEN"):
+        build_app(settings.model_copy(update={"mcp_auth_token": SecretStr("")}))
+
+
+def test_cloudflare_access_http(monkeypatch: pytest.MonkeyPatch) -> None:
+    from starlette.testclient import TestClient
+
+    from market_intelligence.server import build_app
+
+    _, private, public = _make_verifier()
+    monkeypatch.setattr(
+        pyjwt.PyJWKClient,
+        "get_signing_key_from_jwt",
+        lambda *_args, **_kwargs: SimpleNamespace(key=public),
+    )
+    issuer = "https://team.cloudflareaccess.com"
+    settings = Settings(
+        mcp_transport="http",
+        mcp_allowed_hosts=["mcp.example.com"],
+        mcp_auth_enabled=True,
+        mcp_auth_mode="cloudflare_access",
+        mcp_resource_url="https://mcp.example.com/mcp",
+        oauth_issuer_url=issuer,
+        oauth_jwks_url=f"{issuer}/cdn-cgi/access/certs",
+        oauth_audience="access-app",
+    )
+    body = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-03-26",
+            "capabilities": {},
+            "clientInfo": {"name": "test", "version": "1"},
+        },
+    }
+    assertion = _token(private, iss=issuer, aud=["access-app"], type="app", scope=None)
+    other_app = _token(private, iss=issuer, aud=["other-app"], type="app", scope=None)
+    org_token = _token(private, iss=issuer, aud=["access-app"], type="org", scope=None)
+    header = "Cf-Access-Jwt-Assertion"
+
+    with TestClient(build_app(settings), base_url="https://mcp.example.com") as client:
+        authenticated = client.post(
+            "/mcp",
+            json=body,
+            headers={header: assertion, "Authorization": "Bearer oauth:client"},
+        )
+        assert authenticated.status_code == 200
+        assert authenticated.json()["result"]["serverInfo"]["name"] == "market-intelligence-mcp"
+        for headers in (
+            {},
+            {"Authorization": f"Bearer {assertion}"},
+            {header: other_app},
+            {header: org_token},
+        ):
+            assert client.post("/mcp", json=body, headers=headers).status_code == 401
+        duplicates = [(header, assertion), (header, other_app)]
+        assert client.post("/mcp", json=body, headers=duplicates).status_code == 401
+        assert client.get("/health/live").status_code == 200
+        assert client.get("/.well-known/oauth-protected-resource/mcp").status_code == 404
+
+
+def test_cloudflare_access_requires_application_audience() -> None:
+    from market_intelligence.server import build_app
+
+    settings = Settings(
+        mcp_transport="http",
+        mcp_auth_enabled=True,
+        mcp_auth_mode="cloudflare_access",
+        mcp_resource_url="https://mcp.example.com/mcp",
+        oauth_issuer_url="https://team.cloudflareaccess.com",
+        oauth_jwks_url="https://team.cloudflareaccess.com/cdn-cgi/access/certs",
+        oauth_audience="",
+    )
+    with pytest.raises(ValueError, match="OAUTH_AUDIENCE"):
+        build_app(settings)
 
 
 def test_internal_error_not_computation_limit() -> None:

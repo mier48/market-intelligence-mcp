@@ -14,7 +14,11 @@ from starlette.responses import JSONResponse, Response
 
 from market_intelligence import __version__
 from market_intelligence.config import SERVER_NAME, SERVER_SCOPE, Settings
-from market_intelligence.infrastructure.auth import JWTTokenVerifier
+from market_intelligence.infrastructure.auth import (
+    CloudflareAccessHeaderMiddleware,
+    JWTTokenVerifier,
+    StaticTokenVerifier,
+)
 from market_intelligence.infrastructure.cache import build_cache
 from market_intelligence.infrastructure.logging import configure_logging
 from market_intelligence.infrastructure.middleware import StructuredErrorMCPServer
@@ -29,9 +33,22 @@ logger = logging.getLogger(__name__)
 def build_server(settings: Settings) -> tuple[MCPServer[None], RateLimiter]:
     token_verifier = None
     auth_settings = None
-    if settings.mcp_auth_enabled:
+    if settings.mcp_auth_enabled and settings.mcp_auth_mode == "token":
+        token = settings.mcp_auth_token.get_secret_value()
+        if not token:
+            raise ValueError("MCP_AUTH_MODE=token requires MCP_AUTH_TOKEN")
+        token_verifier = StaticTokenVerifier(token, SERVER_SCOPE)
+        auth_settings = AuthSettings(
+            issuer_url=AnyHttpUrl(settings.mcp_resource_url or "http://localhost"),
+            resource_server_url=None,
+            required_scopes=[SERVER_SCOPE],
+        )
+    elif settings.mcp_auth_enabled:
+        cloudflare_access = settings.mcp_auth_mode == "cloudflare_access"
         if not (settings.oauth_issuer_url and settings.oauth_jwks_url):
             raise ValueError("MCP_AUTH_ENABLED requires OAUTH_ISSUER_URL and OAUTH_JWKS_URL")
+        if cloudflare_access and not settings.oauth_audience:
+            raise ValueError("Cloudflare Access requires OAUTH_AUDIENCE (the Access app AUD)")
         audience = settings.oauth_audience or settings.mcp_resource_url
         if not audience:
             raise ValueError("MCP_AUTH_ENABLED requires OAUTH_AUDIENCE or MCP_RESOURCE_URL")
@@ -40,13 +57,18 @@ def build_server(settings: Settings) -> tuple[MCPServer[None], RateLimiter]:
             issuer=settings.oauth_issuer_url,
             audience=audience,
             required_scope=SERVER_SCOPE,
+            cloudflare_access=cloudflare_access,
         )
         auth_settings = AuthSettings(
             issuer_url=AnyHttpUrl(settings.oauth_issuer_url),
+            # Cloudflare provides OAuth discovery at the edge in Access mode.
             resource_server_url=(
-                AnyHttpUrl(settings.mcp_resource_url) if settings.mcp_resource_url else None
+                AnyHttpUrl(settings.mcp_resource_url)
+                if settings.mcp_resource_url and not cloudflare_access
+                else None
             ),
             required_scopes=[SERVER_SCOPE],
+            validate_token_resource=False,
         )
 
     server: MCPServer[None] = StructuredErrorMCPServer(
@@ -72,8 +94,10 @@ def build_server(settings: Settings) -> tuple[MCPServer[None], RateLimiter]:
         reasons: list[str] = []
         if not settings.twelvedata_api_key.get_secret_value():
             reasons.append("primary provider key missing (TWELVEDATA_API_KEY)")
-        if settings.mcp_auth_enabled and not (
-            settings.oauth_issuer_url and settings.oauth_jwks_url
+        if (
+            settings.mcp_auth_enabled
+            and settings.mcp_auth_mode != "token"
+            and not (settings.oauth_issuer_url and settings.oauth_jwks_url)
         ):
             reasons.append("auth enabled but OAuth endpoints missing")
         status = 503 if reasons else 200
@@ -118,7 +142,7 @@ def build_app(settings: Settings) -> Starlette:
         if settings.mcp_allowed_hosts
         else None
     )
-    return server.streamable_http_app(
+    app = server.streamable_http_app(
         streamable_http_path="/mcp",
         stateless_http=True,
         json_response=True,
@@ -126,6 +150,9 @@ def build_app(settings: Settings) -> Starlette:
         transport_security=transport_security,
         host=settings.mcp_host,
     )
+    if settings.mcp_auth_enabled and settings.mcp_auth_mode == "cloudflare_access":
+        app.add_middleware(CloudflareAccessHeaderMiddleware)
+    return app
 
 
 def serve(settings: Settings) -> None:

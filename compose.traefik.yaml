@@ -8,10 +8,11 @@ services:
     environment:
       APP_ENV: production
       MCP_AUTH_ENABLED: "true"
+      MCP_AUTH_MODE: "${MCP_AUTH_MODE:-oauth}"
       MCP_ALLOWED_HOSTS: "${MCP_PUBLIC_DOMAIN:?define MCP_PUBLIC_DOMAIN en .env},${MCP_PUBLIC_DOMAIN}:443,localhost,localhost:*,127.0.0.1,127.0.0.1:*"
       MCP_RESOURCE_URL: "https://${MCP_PUBLIC_DOMAIN}/mcp"
-      OAUTH_ISSUER_URL: "${OAUTH_ISSUER_URL:?define OAUTH_ISSUER_URL en .env}"
-      OAUTH_JWKS_URL: "${OAUTH_JWKS_URL:?define OAUTH_JWKS_URL en .env}"
+      OAUTH_ISSUER_URL: "${OAUTH_ISSUER_URL:-}"
+      OAUTH_JWKS_URL: "${OAUTH_JWKS_URL:-}"
       OAUTH_AUDIENCE: "${OAUTH_AUDIENCE:-}"
     networks:
       - traefik

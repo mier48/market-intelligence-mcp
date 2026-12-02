@@ -50,6 +50,8 @@ class Settings(BaseSettings):
     mcp_max_request_bytes: int = 1 * 1024 * 1024
 
     mcp_auth_enabled: bool = False
+    mcp_auth_mode: Literal["oauth", "cloudflare_access", "token"] = "oauth"
+    mcp_auth_token: SecretStr = SecretStr("")
     oauth_issuer_url: str = ""
     oauth_jwks_url: str = ""
     oauth_audience: str = ""

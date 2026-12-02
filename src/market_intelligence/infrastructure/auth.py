@@ -1,14 +1,17 @@
-"""OAuth resource-server JWT verification (PyJWT + JWKS)."""
+"""Bearer authentication for OAuth, Cloudflare Access and static secrets."""
 
 from __future__ import annotations
 
 import logging
+from hashlib import sha256
+from hmac import compare_digest
 from typing import Any
 
 import anyio
 import jwt
 from jwt import PyJWKClient
 from mcp.server.auth.provider import AccessToken, TokenVerifier
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 logger = logging.getLogger(__name__)
 
@@ -16,12 +19,24 @@ ALLOWED_ALGORITHMS = ("RS256", "ES256")
 CLOCK_LEEWAY_SECONDS = 30
 
 
-class JWTTokenVerifier(TokenVerifier):
-    """Verifies Bearer tokens against a JWKS endpoint.
+class StaticTokenVerifier(TokenVerifier):
+    """Authenticate requests using the configured per-service bearer secret."""
 
-    Validates signature (RS256/ES256 only), issuer, audience, exp/nbf and that
-    the granted scopes contain the server scope. The blocking JWKS fetch runs
-    in a thread; the key set is cached by ``PyJWKClient``.
+    def __init__(self, token: str, required_scope: str) -> None:
+        self._digest = sha256(token.encode()).digest()
+        self._required_scope = required_scope
+
+    async def verify_token(self, token: str) -> AccessToken | None:
+        if not compare_digest(self._digest, sha256(token.encode()).digest()):
+            return None
+        return AccessToken(token=token, client_id="configured-token", scopes=[self._required_scope])
+
+
+class JWTTokenVerifier(TokenVerifier):
+    """Verify signed JWTs against an issuer, audience and JWKS endpoint.
+
+    OAuth requires the token to grant the server scope. Cloudflare Access
+    authorizes through the per-application Access policy and AUD tag.
     """
 
     def __init__(
@@ -30,11 +45,15 @@ class JWTTokenVerifier(TokenVerifier):
         issuer: str,
         audience: str,
         required_scope: str,
+        *,
+        cloudflare_access: bool = False,
     ) -> None:
-        self._jwks = PyJWKClient(jwks_url, cache_keys=True)
+        self._jwks = PyJWKClient(jwks_url, cache_keys=not cloudflare_access)
         self._issuer = issuer
         self._audience = audience
         self._required_scope = required_scope
+        self._cloudflare_access = cloudflare_access
+        self._algorithms = ("RS256",) if cloudflare_access else ALLOWED_ALGORITHMS
 
     def _verify_sync(self, token: str) -> AccessToken | None:
         try:
@@ -42,7 +61,7 @@ class JWTTokenVerifier(TokenVerifier):
             claims: dict[str, Any] = jwt.decode(
                 token,
                 signing_key.key,
-                algorithms=list(ALLOWED_ALGORITHMS),
+                algorithms=self._algorithms,
                 audience=self._audience,
                 issuer=self._issuer,
                 leeway=CLOCK_LEEWAY_SECONDS,
@@ -55,7 +74,11 @@ class JWTTokenVerifier(TokenVerifier):
             logger.warning("jwks_lookup_failed")
             return None
 
-        scopes = _extract_scopes(claims)
+        if self._cloudflare_access and claims.get("type") != "app":
+            logger.info("token_rejected", extra={"reason": "invalid_access_token_type"})
+            return None
+
+        scopes = [self._required_scope] if self._cloudflare_access else _extract_scopes(claims)
         if self._required_scope not in scopes:
             logger.info("token_rejected", extra={"reason": "missing_scope"})
             return None
@@ -72,6 +95,28 @@ class JWTTokenVerifier(TokenVerifier):
 
     async def verify_token(self, token: str) -> AccessToken | None:
         return await anyio.to_thread.run_sync(self._verify_sync, token)
+
+
+class CloudflareAccessHeaderMiddleware:
+    """Pass the Access assertion to the MCP SDK's bearer authentication."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http":
+            headers: list[tuple[bytes, bytes]] = scope["headers"]
+            assertions = [
+                value for name, value in headers if name.lower() == b"cf-access-jwt-assertion"
+            ]
+            forwarded = [
+                (name, value) for name, value in headers if name.lower() != b"authorization"
+            ]
+            if len(assertions) == 1 and assertions[0]:
+                forwarded.append((b"authorization", b"Bearer " + assertions[0]))
+            scope = {**scope, "headers": forwarded}
+
+        await self.app(scope, receive, send)
 
 
 def _extract_scopes(claims: dict[str, Any]) -> list[str]:
