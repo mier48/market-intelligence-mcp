@@ -1,0 +1,38 @@
+# Combinar con compose.yaml en el VPS donde Traefik atiende HTTPS.
+# El certificado se carga desde la configuración existente de Traefik.
+services:
+  market-intelligence-mcp:
+    restart: unless-stopped
+    ports: !reset []
+    env_file: .env
+    environment:
+      APP_ENV: production
+      MCP_AUTH_ENABLED: "true"
+      MCP_ALLOWED_HOSTS: "${MCP_PUBLIC_DOMAIN:?define MCP_PUBLIC_DOMAIN en .env},${MCP_PUBLIC_DOMAIN}:443,localhost,localhost:*,127.0.0.1,127.0.0.1:*"
+      MCP_RESOURCE_URL: "https://${MCP_PUBLIC_DOMAIN}/mcp"
+      OAUTH_ISSUER_URL: "${OAUTH_ISSUER_URL:?define OAUTH_ISSUER_URL en .env}"
+      OAUTH_JWKS_URL: "${OAUTH_JWKS_URL:?define OAUTH_JWKS_URL en .env}"
+      OAUTH_AUDIENCE: "${OAUTH_AUDIENCE:-}"
+    networks:
+      - traefik
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: "${TRAEFIK_NETWORK:-traefik_proxy}"
+      traefik.http.routers.market-intelligence-mcp.rule: >-
+        Host(`${MCP_PUBLIC_DOMAIN}`) &&
+        (Path(`/mcp`) || PathPrefix(`/mcp/`) ||
+        Path(`/.well-known/oauth-protected-resource/mcp`) ||
+        Path(`/health/live`))
+      traefik.http.routers.market-intelligence-mcp.entrypoints: "${TRAEFIK_ENTRYPOINT:-websecure}"
+      traefik.http.routers.market-intelligence-mcp.tls: "true"
+      traefik.http.routers.market-intelligence-mcp.middlewares: "market-intelligence-mcp-headers"
+      traefik.http.routers.market-intelligence-mcp.service: "market-intelligence-mcp"
+      traefik.http.middlewares.market-intelligence-mcp-headers.headers.stsSeconds: "31536000"
+      traefik.http.middlewares.market-intelligence-mcp-headers.headers.contentTypeNosniff: "true"
+      traefik.http.middlewares.market-intelligence-mcp-headers.headers.referrerPolicy: "no-referrer"
+      traefik.http.services.market-intelligence-mcp.loadbalancer.server.port: "8000"
+
+networks:
+  traefik:
+    external: true
+    name: "${TRAEFIK_NETWORK:-traefik_proxy}"
