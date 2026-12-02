@@ -1,0 +1,1 @@
+[{"name": "NYSE", "code": "XNYS", "country": "United States", "is_market_open": true, "time_after_open": "01:00:00", "time_to_open": "00:00:00", "time_to_close": "03:30:00"}, {"name": "XETRA", "code": "XETR", "country": "Germany", "is_market_open": false, "time_after_open": "00:00:00", "time_to_open": "08:00:00", "time_to_close": "00:00:00"}]

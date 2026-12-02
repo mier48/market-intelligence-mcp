@@ -1,0 +1,72 @@
+# --- Python bytecode / builds ---
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+build/
+dist/
+wheels/
+*.egg-info/
+*.egg
+.eggs/
+pip-wheel-metadata/
+
+# --- Virtual environments (uv.lock y .python-version SÍ se versionan) ---
+.venv/
+venv/
+env/
+.uv-cache/
+
+# --- Secretos y configuración local (solo .env.example se versiona) ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+compose.override.yaml
+docker-compose.override.yml
+
+# --- Tests, cobertura y herramientas de calidad ---
+.pytest_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+junit*.xml
+.ruff_cache/
+.mypy_cache/
+.pyright/
+.hypothesis/
+.tox/
+.nox/
+
+# --- Logs y ficheros temporales ---
+*.log
+logs/
+tmp/
+*.tmp
+*.bak
+*.swp
+*~
+
+# --- Cachés y volcados locales (datos de mercado licenciados: no versionar) ---
+dump.rdb
+*.rdb
+*.aof
+cache/
+.cache/
+
+# --- Editores e IDE ---
+.vscode/
+!.vscode/extensions.json
+.idea/
+*.code-workspace
+.windsurf/
+
+# --- Sistema operativo ---
+.DS_Store
+Thumbs.db
+desktop.ini

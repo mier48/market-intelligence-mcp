@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.py[cod]
+.env
+.env.*
+.git/
+.gitignore
+tests/
+docs/
+.pytest_cache/
+.ruff_cache/
+.pyright/
+dist/
+*.egg-info/
+compose.yaml
