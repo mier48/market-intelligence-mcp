@@ -23,7 +23,7 @@ la lista de códigos). Alcance OAuth: `market:read`.
 |---|---|
 | `market_get_market_overview` | Benchmarks por región desde `MARKET_OVERVIEW_BENCHMARKS_US/_EU` (ETFs etiquetados `proxy_type: etf_proxy`) + `market_state` por exchange. |
 | `market_get_fundamentals` | Actuales vía Twelve Data `/statistics` (fallback Finnhub `/stock/metric`). `as_of` histórico solo vía SEC EDGAR (US); en otro caso `INVALID_INPUT` — los datos actuales nunca se presentan como históricos. |
-| `market_get_financial_statements` | `income|balance|cash_flow`. US: EDGAR companyfacts con point-in-time (`filed <= as_of`, `is_restated` en refilings). No-US: Twelve Data (etiquetado **no** point-in-time). |
+| `market_get_financial_statements` | `income\|balance\|cash_flow`. US: EDGAR companyfacts con point-in-time (`filed <= as_of`, `is_restated` en refilings). No-US: Twelve Data (etiquetado **no** point-in-time). |
 | `market_get_corporate_actions` | Dividendos y splits (Twelve Data `/dividends`, `/splits`). |
 | `market_get_dividends` | Historial con `ex_date`; frecuencia observada derivada de los intervalos entre `ex_date`. |
 | `market_get_earnings_calendar` | Finnhub `/calendar/earnings` (preferente). |
@@ -34,7 +34,7 @@ la lista de códigos). Alcance OAuth: `market:read`.
 | Herramienta | Descripción |
 |---|---|
 | `market_get_analyst_estimates` | Finnhub `/stock/recommendation`: conteos por rating y periodo + tamaño de muestra; no se inventan objetivos. `as_of` filtra periodos `<= as_of`. |
-| `market_screen_stocks` | Criba un universo explícito de `instrument_ids` (máx. `MARKET_SCREEN_MAX_UNIVERSE`, def. 50). Filtros sobre allowlist de campos (price, change_pct, volume, market_cap, pe_ratio, dividend_yield, beta, distancia a máx/mín 52s) con operadores `gt|gte|lt|lte|eq|between` (máx. 10). Solo datos actuales (`as_of` debe ser nulo). `universe_coverage` reporta evaluados vs `missing_data` — un instrumento sin campo disponible se reporta como `missing_data`, nunca se excluye en silencio. |
+| `market_screen_stocks` | Criba un universo explícito de `instrument_ids` (máx. `MARKET_SCREEN_MAX_UNIVERSE`, def. 50). Filtros sobre allowlist de campos (price, change_pct, volume, market_cap, pe_ratio, dividend_yield, beta, distancia a máx/mín 52s) con operadores `gt\|gte\|lt\|lte\|eq\|between` (máx. 10). Solo datos actuales (`as_of` debe ser nulo). `universe_coverage` reporta evaluados vs `missing_data` — un instrumento sin campo disponible se reporta como `missing_data`, nunca se excluye en silencio. |
 
 ## Códigos de error
 

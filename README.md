@@ -49,7 +49,7 @@
 Las 16 herramientas son `readOnlyHint`, `idempotentHint` y `openWorldHint`
 (fuentes externas). Referencia completa en [docs/tools.md](docs/tools.md).
 
-**P0**
+### P0 — precios, búsqueda e indicadores
 
 | Herramienta | Descripción | Entradas clave |
 |---|---|---|
@@ -62,7 +62,7 @@ Las 16 herramientas son `readOnlyHint`, `idempotentHint` y `openWorldHint`
 | `market_get_technical_indicators` | sma/ema/rsi/macd/atr/bollinger/realized_vol locales. | `instrument_id`, `indicators[]`, `interval`, `start`, `end` |
 | `market_get_market_overview` | Benchmarks por región + estado por exchange. | `regions?` |
 
-**P1**
+### P1 — fundamentales, acciones corporativas y comparación
 
 | Herramienta | Descripción | Entradas clave |
 |---|---|---|
@@ -73,7 +73,7 @@ Las 16 herramientas son `readOnlyHint`, `idempotentHint` y `openWorldHint`
 | `market_get_earnings_calendar` | Calendario de resultados (Finnhub). | `start`, `end`, `instrument_ids?` |
 | `market_compare_assets` | Retornos/vol/drawdown/beta alineados por fecha y FX. | `instrument_ids`, `start`, `end`, `interval`, `base_currency?`, `benchmark?` |
 
-**P2**
+### P2 — consenso y cribado
 
 | Herramienta | Descripción | Entradas clave |
 |---|---|---|

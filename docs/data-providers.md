@@ -6,14 +6,14 @@ Documentación oficial consultada antes de escribir cada adaptador. Todos los
 
 ## Twelve Data (primario, `MARKET_PROVIDER=twelvedata`)
 
-Docs: https://twelvedata.com/docs — https://api.twelvedata.com
+Docs: <https://twelvedata.com/docs> — `https://api.twelvedata.com`
 Clave: query param `apikey` (se elimina de `source_url`).
 
 | Endpoint | Uso |
 |---|---|
 | `GET /symbol_search` | búsqueda de instrumentos (symbol, name, exchange, mic, currency, type, country) |
 | `GET /quote` | cotización puntual |
-| `GET /time_series` | OHLCV; `start_date`/`end_date`, `adjust=all|splits|dividends|none`, `outputsize`, `timezone=UTC` |
+| `GET /time_series` | OHLCV; `start_date`/`end_date`, `adjust=all\|splits\|dividends\|none`, `outputsize`, `timezone=UTC` |
 | `GET /exchange_rate` | FX spot actual (`{base}/{quote}`) |
 | `GET /dividends` | dividendos con `ex_date` |
 | `GET /splits` | splits (`ratio`, `from_factor`, `to_factor`) |
@@ -29,7 +29,7 @@ mapeo: 400→`INVALID_INPUT` (o `NOT_FOUND` si "not found"), 401→`UNAUTHORIZED
 
 ## Finnhub (secundario, si `FINNHUB_API_KEY` está definida)
 
-Docs: https://finnhub.io/docs/api — https://finnhub.io/api/v1
+Docs: <https://finnhub.io/docs/api> — `https://finnhub.io/api/v1`
 Clave: cabecera `X-Finnhub-Token`. 403 → `DATA_NOT_ENTITLED`.
 
 | Endpoint | Uso |
@@ -42,7 +42,7 @@ Clave: cabecera `X-Finnhub-Token`. 403 → `DATA_NOT_ENTITLED`.
 
 ## SEC EDGAR (sin clave; `MARKET_SEC_USER_AGENT` con contacto obligatorio)
 
-Docs: https://www.sec.gov/search-filings/edgar-application-programming-interfaces
+Docs: <https://www.sec.gov/search-filings/edgar-application-programming-interfaces>
 Acceso razonable ≤10 req/s (`MARKET_SEC_RATE_LIMIT_PER_MINUTE`).
 
 | Endpoint | Uso |
@@ -57,7 +57,7 @@ conceptos us-gaap (`services/statements.py`).
 
 ## BCE (sin clave; `MARKET_ECB_ENABLED=true` por defecto)
 
-Docs: https://data.ecb.europa.eu/help/api/overview
+Docs: <https://data.ecb.europa.eu/help/api/overview>
 `GET https://data-api.ecb.europa.eu/service/data/EXR/D.{CCY}.EUR.SP00.A?format=csvdata`
 con `startPeriod`/`endPeriod`.
 
