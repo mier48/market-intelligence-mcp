@@ -20,6 +20,28 @@ from market_intelligence.infrastructure.rate_limit import RateLimiter
 from market_intelligence.models.common import make_cursor, parse_cursor, sanitize_url
 
 
+@pytest.mark.parametrize("auth_enabled", [False, True])
+def test_cli_transport_override_validates_production(
+    monkeypatch: pytest.MonkeyPatch, auth_enabled: bool
+) -> None:
+    import sys
+    from unittest.mock import Mock
+
+    from market_intelligence.__main__ import main
+
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("MCP_TRANSPORT", "stdio")
+    monkeypatch.setenv("MCP_AUTH_ENABLED", str(auth_enabled).lower())
+    monkeypatch.setenv("MCP_ALLOWED_HOSTS", "")
+    monkeypatch.setattr(sys, "argv", ["market-intelligence-mcp", "--transport", "http"])
+    serve = Mock()
+    monkeypatch.setattr("market_intelligence.server.serve", serve)
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == 2
+    serve.assert_not_called()
+
+
 def test_sanitize_url_strips_credentials() -> None:
     url = "https://x.test/data?a=1&apikey=SECRET&token=abc&api_key=zz"
     out = sanitize_url(url)

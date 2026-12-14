@@ -229,17 +229,23 @@ class MarketService:
             raise AppError(ErrorCode.INVALID_INPUT, "query must not be empty")
         fp = {"q": query, "at": asset_types, "mic": exchange_mic}
         offset = parse_cursor(cursor, fp) if cursor else 0
+
         # fetch up to 120 (provider max) then page locally
+        async def fetch() -> dict[str, Any]:
+            result = await self._router.call("search", lambda p: p.search(query, 120))
+            return {
+                "instruments": [i.model_dump(mode="json") for i in result.data],
+                "source": result.source.model_dump(mode="json"),
+                "warnings": result.warnings,
+            }
+
         data, _hit = await self._cached(
-            "search",
+            "search:v2",
             {"q": query},
             self._s.market_ttl_catalog_seconds,
-            lambda: self._router.call("search", lambda p: p.search(query, 120)),
+            fetch,
         )
-        result: Any = data
-        instruments: list[Instrument] = [
-            Instrument.model_validate(i) if isinstance(i, dict) else i for i in result.data
-        ]
+        instruments = [Instrument.model_validate(i) for i in data["instruments"]]
         if asset_types:
             wanted = {a.lower() for a in asset_types}
             instruments = [i for i in instruments if i.asset_type in wanted]
@@ -264,8 +270,8 @@ class MarketService:
                 ambiguous_count=sum(1 for i in page if i.ambiguous),
                 ambiguity_groups=ambiguous_mics,
             ),
-            [result.source],
-            result.warnings,
+            [SourceRef.model_validate(data["source"])],
+            data["warnings"],
             Pagination(
                 next_cursor=make_cursor(offset + limit, fp) if has_more else None,
                 limit=limit,
@@ -374,7 +380,7 @@ class MarketService:
                 errors.append(ItemError(instrument_id=iid, code=str(err.code), message=err.message))
         resp = _resp(QuotesData(quotes=quotes, errors=errors), sources, warnings)
         if errors:
-            resp.status = "partial" if quotes else resp.status
+            resp.status = "partial"
         return resp
 
     async def get_historical_prices(
@@ -591,7 +597,7 @@ class MarketService:
             ]
         except AppError as err:
             errors.append(ItemError(instrument_id="", code=str(err.code), message=err.message))
-        return _resp(
+        resp = _resp(
             OverviewData(
                 region=region,
                 benchmarks=benchmarks,
@@ -600,6 +606,9 @@ class MarketService:
             ),
             sources,
         )
+        if errors:
+            resp.status = "partial"
+        return resp
 
     async def get_fundamentals(
         self, instrument_id: str, as_of: date | None, period: str | None

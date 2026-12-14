@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from market_intelligence.config import Settings, load_settings
+from market_intelligence.config import load_settings
 
 
 def main() -> None:
@@ -14,15 +14,10 @@ def main() -> None:
     args = parser.parse_args()
 
     try:
-        settings = load_settings()
+        settings = load_settings(args.transport)
     except ValueError as exc:
         print(f"Configuration error: {exc}", file=sys.stderr)
         sys.exit(2)
-
-    if args.transport is not None:
-        settings = Settings.model_validate(
-            {**settings.model_dump(), "mcp_transport": args.transport}
-        )
 
     from market_intelligence.server import serve
 

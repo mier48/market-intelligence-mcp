@@ -22,4 +22,7 @@ async def test_live_quote() -> None:
     async with Client(server) as c:
         r = await c.call_tool("market_get_quote", {"instrument_id": "US:AAPL:XNAS"})
         assert not r.is_error
+        assert r.structured_content["status"] == "ok"
         assert r.structured_content["data"]["quote"]["last"] is not None
+        assert r.structured_content["data"]["quote"]["instrument_id"] == "US:AAPL:XNAS"
+        assert r.structured_content["sources"]

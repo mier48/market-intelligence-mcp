@@ -100,8 +100,8 @@ class Settings(BaseSettings):
     market_get_quotes_max: int = 20
 
 
-def load_settings() -> Settings:
-    settings = Settings()
+def load_settings(transport: Literal["stdio", "http"] | None = None) -> Settings:
+    settings = Settings() if transport is None else Settings(mcp_transport=transport)
     if settings.app_env == "production" and settings.mcp_transport == "http":
         if not settings.mcp_auth_enabled:
             msg = (

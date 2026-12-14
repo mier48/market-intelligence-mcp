@@ -3,9 +3,15 @@
 
 from __future__ import annotations
 
-import httpx
-import respx
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
+import httpx
+import pytest
+import respx
+from pydantic import SecretStr
+
+from market_intelligence.config import Settings
 from tests.conftest import SessionClient, load_fixture, load_text
 
 TD = "https://api.twelvedata.com"
@@ -13,6 +19,83 @@ FH = "https://finnhub.io/api/v1"
 SEC_WWW = "https://www.sec.gov"
 SEC_DATA = "https://data.sec.gov"
 ECB = "https://data-api.ecb.europa.eu"
+
+
+@pytest.mark.parametrize("backend", ["memory", "redis"])
+async def test_search_cache_roundtrip(
+    settings: Settings,
+    respx_router: respx.MockRouter,
+    monkeypatch: pytest.MonkeyPatch,
+    backend: str,
+) -> None:
+    from market_intelligence.server import build_server
+
+    store: dict[str, str] = {}
+
+    async def set_value(key: str, value: str, *, ex: int) -> None:
+        store[key] = value
+
+    async def get_value(key: str) -> str | None:
+        return store.get(key)
+
+    monkeypatch.setattr(
+        "redis.asyncio.from_url",
+        lambda *args, **kwargs: SimpleNamespace(set=set_value, get=get_value, aclose=AsyncMock()),
+    )
+    settings = settings.model_copy(
+        update={
+            "market_cache_enabled": True,
+            "market_redis_url": SecretStr("redis://localhost:6379" if backend == "redis" else ""),
+        }
+    )
+    server, _ = build_server(settings)
+    client = SessionClient(server)
+    route = respx_router.get(f"{TD}/symbol_search").mock(
+        return_value=httpx.Response(200, json=load_fixture("td_symbol_search.json"))
+    )
+    first = await client.call_tool("market_search_assets", {"query": "AA", "limit": 1})
+    assert not first.is_error
+    cursor = first.structured_content["pagination"]["next_cursor"]
+    assert cursor
+    second = await client.call_tool(
+        "market_search_assets", {"query": "AA", "limit": 1, "cursor": cursor}
+    )
+    assert not second.is_error
+    assert second.structured_content["data"]["instruments"]
+    assert second.structured_content["sources"] == first.structured_content["sources"]
+    filtered = await client.call_tool(
+        "market_search_assets", {"query": "AA", "exchange_mic": "XNAS"}
+    )
+    assert not filtered.is_error
+    assert filtered.structured_content["data"]["ambiguous_count"] == 0
+    assert route.call_count == 1
+
+
+async def test_quotes_all_unavailable_is_partial() -> None:
+    from market_intelligence.server import build_server
+
+    server, _ = build_server(
+        Settings(twelvedata_api_key=SecretStr(""), finnhub_api_key=SecretStr(""))
+    )
+    r = await SessionClient(server).call_tool(
+        "market_get_quotes", {"instrument_ids": ["US:AAPL:XNAS"]}
+    )
+    assert not r.is_error
+    assert r.structured_content["status"] == "partial"
+    assert r.structured_content["data"]["quotes"] == []
+    assert r.structured_content["data"]["errors"][0]["code"] == "DATA_NOT_ENTITLED"
+
+
+async def test_overview_unavailable_is_partial() -> None:
+    from market_intelligence.server import build_server
+
+    server, _ = build_server(
+        Settings(twelvedata_api_key=SecretStr(""), finnhub_api_key=SecretStr(""))
+    )
+    r = await SessionClient(server).call_tool("market_get_market_overview", {"region": "us"})
+    assert not r.is_error
+    assert r.structured_content["status"] == "partial"
+    assert r.structured_content["data"]["benchmark_errors"]
 
 
 async def test_search_ambiguous(client: SessionClient, respx_router: respx.MockRouter) -> None:

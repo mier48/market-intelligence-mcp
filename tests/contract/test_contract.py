@@ -66,7 +66,7 @@ async def test_schema_violation_is_invalid_input(client: SessionClient) -> None:
     err = r.structured_content
     assert err["code"] == "INVALID_INPUT"
     assert "fields" in err["details"]
-    assert "123" not in json.dumps(err)
+    assert "123" not in json.dumps({k: v for k, v in err.items() if k != "request_id"})
 
 
 async def test_success_envelope_strict_json(
